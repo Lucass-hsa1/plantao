@@ -44,7 +44,7 @@ code { font-family: var(--mono); }
 .placa { position: relative; display: grid; place-content: center; text-align: center; min-height: 54px; padding: 5px 8px; border-radius: 2px; background: #51625b; color: #b9c8be; font: 600 17px/1.05 var(--placa-fonte); text-transform: uppercase; letter-spacing: .03em; box-shadow: inset 0 0 0 1px #0000004d, inset 0 2px 5px #0000004d; }
 .placa.n1 { background: radial-gradient(ellipse at 50% 45%, #fff, #f3efd9 75%); color: #1a1a14; box-shadow: 0 0 14px #fff8dc66; }
 .placa.n2 { background: radial-gradient(ellipse at 50% 45%, #f0604a, var(--vermelho) 70%); color: #fff; box-shadow: 0 0 18px #e0412b80; text-shadow: 0 1px 1px #7a1505; }
-.placa em { font: 400 12px/1 B612, sans-serif; text-transform: none; letter-spacing: 0; margin-top: 4px; }
+.placa em { font: 400 12px/1 B612, sans-serif; text-transform: none; letter-spacing: 0; margin-top: 4px; display: block; }
 .pisca { animation: pisca 1s steps(1) infinite; }
 @keyframes pisca { 60% { filter: brightness(.55) saturate(.8); } }
 
@@ -245,8 +245,9 @@ code { font-family: var(--mono); }
   .visor span { font-size: 12.5px; }
   .topo .anunciador { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, 1fr); padding: 3px; gap: 2px; }
   .topo .placa { min-height: 32px; font-size: 13.5px; padding: 2px 4px; }
-  .topo .placa em { position: absolute; right: -1px; top: -8px; margin: 0; padding: 2px 4px; font-size: 0; background: var(--tinta); border-radius: 2px; color: #fff; }
-  .topo .placa em::after { content: '1ª'; font-size: 11px; }
+  /* No fluxo do texto, depois da última palavra: num canto fixo ela cobriria letras. */
+  .topo .placa em { display: inline-block; vertical-align: 1px; margin: 0; padding: 1px 2px; font-size: 0; line-height: 1; text-shadow: none; background: var(--tinta); border-radius: 2px; color: #fff; }
+  .topo .placa em::after { content: '1ª'; display: block; font-size: 11px; line-height: 1; }
   .comandos { gap: 6px; }
   .comandos .botao { padding: 0 8px; font-size: 14px; line-height: 1.15; }
   .abas-baixo { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 -8px; background: var(--baquelite); padding-bottom: env(safe-area-inset-bottom); }

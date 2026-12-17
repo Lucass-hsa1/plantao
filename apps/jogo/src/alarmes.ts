@@ -62,7 +62,7 @@ export class Alarmes {
     const primeira = ordem[0] && ordem[0].n < Infinity && ordem.length > 1 ? ordem[0].x.id : ''
     return {
       novo,
-      html: l.map((x) => `<li class="placa n${x.nivel}${x.nivel && !this.vistos.has(x.id) ? ' pisca' : ''}"><span>${esc(x.texto)}</span>${x.id === primeira ? '<em title="Acendeu antes das outras">1ª a acender</em>' : ''}<i class="so-leitor">${x.nivel ? ', aceso' : ', apagado'}</i></li>`).join(''),
+      html: l.map((x) => `<li class="placa n${x.nivel}${x.nivel && !this.vistos.has(x.id) ? ' pisca' : ''}"><span>${esc(x.texto)}${x.id === primeira ? ' <em title="Acendeu antes das outras">1ª a acender</em>' : ''}</span><i class="so-leitor">${x.nivel ? ', aceso' : ', apagado'}</i></li>`).join(''),
     }
   }
 }

@@ -24,7 +24,10 @@ export function placas(p: Plantao): Placa[] {
     { id: 'disco', texto: 'Disco cheio', nivel: uso > 0.97 ? 2 : uso > 0.85 ? 1 : 0, sobre: 'disco' },
     { id: 'cpu', texto: 'Processador no teto', nivel: cpu > 1.5 ? 2 : cpu > 0.9 ? 1 : 0, sobre: 'cpu' },
     { id: 'memoria', texto: 'Memória no fim', nivel: mem > 0.95 ? 2 : mem > 0.85 ? 1 : 0, sobre: 'memoria' },
-    { id: 'fila', texto: 'Fila parada', nivel: s.vale({ conteiner: 'fila', esta: 'rodando' }) ? 0 : 1, sobre: 'conteiner:fila' },
+    // Quem atende por https tem a placa do certificado no lugar da placa da fila.
+    s.def.conteineres.some((c) => c.tls)
+      ? { id: 'cert', texto: 'Certificado vencido', nivel: e.site.recusa ? 2 : 0, sobre: 'cert' }
+      : { id: 'fila', texto: 'Fila parada', nivel: s.vale({ conteiner: 'fila', esta: 'rodando' }) ? 0 : 1, sobre: 'conteiner:fila' },
   ]
 }
 
@@ -37,6 +40,17 @@ export class Alarmes {
   reconhecer(): void { for (const x of this.acesos) this.vistos.add(x) }
   get pendentes(): boolean { return [...this.acesos].some((x) => !this.vistos.has(x)) }
 
+  /** Quando o problema começou: um fato ruim pode ter piorado depois ("caiu", "o Docker desistiu"). */
+  private comeco(sobre: string): number {
+    let f = this.p.srv.fato(sobre)
+    if (f?.tipo !== 'ruim') return Infinity
+    for (;;) {
+      const a = this.p.srv.eventoPorId(f.causas[0] ?? 0)
+      if (a?.sobre !== sobre || a.tipo !== 'ruim') return f.id
+      f = a
+    }
+  }
+
   html(): { html: string; novo: boolean } {
     const l = placas(this.p)
     let novo = false
@@ -44,7 +58,7 @@ export class Alarmes {
       if (x.nivel && !this.acesos.has(x.id)) { this.acesos.add(x.id); novo = true }
       if (!x.nivel) { this.acesos.delete(x.id); this.vistos.delete(x.id) }
     }
-    const ordem = l.filter((x) => x.nivel).map((x) => ({ x, n: this.p.srv.fato(x.sobre)?.tipo === 'ruim' ? this.p.srv.fato(x.sobre)!.id : Infinity })).sort((a, b) => a.n - b.n)
+    const ordem = l.filter((x) => x.nivel).map((x) => ({ x, n: this.comeco(x.sobre) })).sort((a, b) => a.n - b.n)
     const primeira = ordem[0] && ordem[0].n < Infinity && ordem.length > 1 ? ordem[0].x.id : ''
     return {
       novo,

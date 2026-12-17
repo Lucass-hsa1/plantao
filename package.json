@@ -11,7 +11,8 @@
     "build": "npm run build -w jogo",
     "tipos": "tsc --noEmit",
     "teste": "vitest run",
-    "terminal": "node --experimental-strip-types --no-warnings packages/motor/exemplos/terminal.ts"
+    "terminal": "node --experimental-strip-types --no-warnings packages/motor/exemplos/terminal.ts",
+    "motor": "node packages/motor/empacotar.mjs"
   },
   "devDependencies": {
     "@fontsource/b612": "^5.0.0",
@@ -21,5 +22,6 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
-  }
+  },
+  "license": "MIT"
 }

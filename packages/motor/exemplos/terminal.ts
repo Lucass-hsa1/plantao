@@ -33,7 +33,7 @@ rl.on('line', (l) => {
   if (l.trim() === 'encerrar') {
     if (!p.podeEncerrar()) { console.log(p.objetivos().map((o) => `${o.ok ? '[x]' : '[ ]'} ${o.texto}`).join('\n')); pronto(); return }
     const r = p.encerrar()
-    console.log(`\n${{ resolvido: 'Resolvido de vez.', voltou: `O site caiu de novo depois de ${duracao((r.prova?.voltou?.t ?? 0) - (r.prova?.inicio ?? 0))}.`, perda: 'Houve perda de dados.' }[r.desfecho]}`)
+    console.log(`\n${{ resolvido: 'Resolvido de vez.', voltou: r.prova?.ensaio?.ok === false ? `${falha.ensaio!.titulo}.` : `O site caiu de novo depois de ${duracao((r.prova?.voltou?.t ?? 0) - (r.prova?.inicio ?? 0))}.`, perda: 'Houve perda de dados.' }[r.desfecho]}`)
     console.log(r.criterios.map((c) => `${c.ok ? '[x]' : '[ ]'} ${c.texto}`).join('\n'), `\n\n${falha.causa}`)
     rl.close(); return
   }

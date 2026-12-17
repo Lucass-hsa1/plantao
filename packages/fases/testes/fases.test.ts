@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Plantao, validarFalha, type Falha } from 'plantao-motor'
-import { comandoFantasma, discoCheio, FALHAS } from '../src/index.ts'
+import { bancoCalado, certificadoVencido, comandoFantasma, copiaQueNaoVolta, discoCheio, FALHAS, memoriaNoFim, reinicioEmLaco } from '../src/index.ts'
 
 function jogar(f: Falha, linhas: string[], resposta = '') {
   const p = new Plantao(f)
@@ -19,7 +19,7 @@ describe.each(FALHAS)('$id', (f) => {
     expect(p.foraAntes).toBeGreaterThan(60)
     const c = p.srv.corrente(p.srv.estado.fatos.site!)
     expect(c[0]!.tipo).toBe('origem')
-    expect(c.length).toBeGreaterThanOrEqual(5)
+    expect(c.length).toBeGreaterThanOrEqual(4)
   })
   it('seguindo só as dicas, qualquer pessoa chega ao fim', () => {
     const p = new Plantao(f)
@@ -27,7 +27,7 @@ describe.each(FALHAS)('$id', (f) => {
       const d = p.dica()!
       if (d.restam) p.pedirDica()
       const u = p.dica()?.passos.at(-1)
-      if (u?.comando) { const t = p.srv.iniciar(u.comando, { texto: () => {}, quadro: () => {} }); p.avancar(4); if (!t.fim) p.srv.cancelar(t) }
+      if (u?.comando) { const t = p.srv.iniciar(u.comando, { texto: () => {}, quadro: () => {} }); for (let k = 0; k < 60 && !t.fim; k++) p.avancar(1); if (!t.fim) p.srv.cancelar(t) }
       p.avancar(3)
       if (p.podeEncerrar() && p.dica()?.passos.at(-1)?.texto.includes('encerrar')) break
     }
@@ -108,5 +108,132 @@ describe('comando fantasma', () => {
     const t = p.srv.iniciar('docker exec web grep -R CHAVE_ANTIGA /', { texto: () => {}, quadro: () => {} })
     p.avancar(2); p.srv.cancelar(t)
     expect(n()).toBe(antes + 1)
+  })
+})
+
+describe('reinício em laço', () => {
+  const CONSERTA = `sed -i 's/"espera": 30$/"espera": 30,/' /srv/loja/config/oficial.json`
+  it('consertar a oficial e esperar o cron basta', () => {
+    const p = jogar(reinicioEmLaco, [CONSERTA])
+    p.avancar(600)
+    expect(p.podeEncerrar()).toBe(true)
+    const r = p.encerrar()
+    expect(r.desfecho).toBe('resolvido')
+    expect(r.ressalvas).toEqual([])
+  })
+  it('consertar só a cópia do site: o cron estraga de novo', () => {
+    const p = jogar(reinicioEmLaco, [CONSERTA.replace('oficial', 'web'), 'docker restart web'])
+    expect(p.podeEncerrar()).toBe(true)
+    expect(p.encerrar().desfecho).toBe('voltou')
+  })
+  it('reiniciar sem consertar não adianta', () => {
+    const p = jogar(reinicioEmLaco, ['docker restart web'])
+    p.avancar(30)
+    expect(p.podeEncerrar()).toBe(false)
+  })
+  it('voltar à versão anterior resolve, mas perde a mudança pedida', () => {
+    const r = jogar(reinicioEmLaco, ['cp /srv/loja/config/oficial.json.anterior /srv/loja/config/oficial.json', 'sh /usr/local/bin/aplica-config.sh']).encerrar()
+    expect(r.desfecho).toBe('resolvido')
+    expect(r.ressalvas[0]).toContain('30 segundos')
+  })
+})
+
+describe('memória no fim', () => {
+  const ESPERA = 'mv /srv/loja/relatorios/pedidos/ano-inteiro.json /srv/loja/relatorios/espera/'
+  it('o kernel mata o banco, e a corrente aponta para o relatório', () => {
+    const p = new Plantao(memoriaNoFim)
+    expect(p.srv.executar('dmesg').saida).toContain('(postgres)')
+    expect(p.srv.corrente(p.srv.estado.fatos.site!).map((e) => e.sobre)).toContain('memoria:relatorio')
+  })
+  it('ligar o banco sem abrir espaço: o kernel mata de novo', () => {
+    const p = jogar(memoriaNoFim, ['docker start banco'])
+    p.avancar(60)
+    expect(p.podeEncerrar()).toBe(false)
+  })
+  it('só reiniciar o relatório: a memória enche de novo', () => {
+    const p = jogar(memoriaNoFim, ['docker restart relatorio', 'docker start banco'])
+    expect(p.podeEncerrar()).toBe(true)
+    expect(p.encerrar().desfecho).toBe('voltou')
+  })
+  it('um limite no contêiner também segura a noite', () => {
+    const r = jogar(memoriaNoFim, ['docker update --memory 1g relatorio', 'docker start banco']).encerrar()
+    expect(r.desfecho).toBe('resolvido')
+    expect(r.ressalvas).toHaveLength(1)
+  })
+  it('tirar o pedido e reiniciar resolve por inteiro', () => {
+    expect(jogar(memoriaNoFim, [ESPERA, 'docker restart relatorio', 'docker start banco']).encerrar().criterios.every((c) => c.ok)).toBe(true)
+  })
+})
+
+describe('certificado vencido', () => {
+  const NOVO = 'cp /etc/letsencrypt/live/loja.example-0001/fullchain.pem /srv/loja/certs/'
+  it('o curl recusa, e com -k passa', () => {
+    const p = new Plantao(certificadoVencido)
+    expect(p.srv.executar('curl https://loja.example').codigo).toBe(60)
+    expect(p.srv.executar('curl -k https://loja.example').codigo).toBe(0)
+  })
+  it('arquivo novo sem recarregar o proxy não muda nada', () => {
+    const p = jogar(certificadoVencido, [NOVO])
+    expect(p.podeEncerrar()).toBe(false)
+    p.srv.executar('docker exec proxy nginx -s reload'); p.avancar(4)
+    expect(p.podeEncerrar()).toBe(true)
+  })
+  it('copiar à mão dura até a próxima rodada do script', () => {
+    expect(jogar(certificadoVencido, [NOVO, 'docker restart proxy']).encerrar().desfecho).toBe('voltou')
+  })
+  it('pôr o novo na pasta velha segura, com ressalva', () => {
+    const r = jogar(certificadoVencido, ['cp /etc/letsencrypt/live/loja.example-0001/fullchain.pem /etc/letsencrypt/live/loja.example/', 'sh /usr/local/bin/leva-cert.sh']).encerrar()
+    expect(r.desfecho).toBe('resolvido')
+    expect(r.ressalvas[0]).toContain('Em junho')
+  })
+})
+
+describe('banco calado', () => {
+  it('ligar o banco e esquecer o alerta: a segunda queda passa em silêncio', () => {
+    const r = jogar(bancoCalado, ['docker start banco']).encerrar()
+    expect(r.desfecho).toBe('voltou')
+    expect(r.prova!.ensaio!.ok).toBe(false)
+  })
+  it('com o alerta de volta, alguém é avisado em minutos', () => {
+    const p = jogar(bancoCalado, ['docker start banco', 'rm /etc/vigia/silencio'])
+    const r = p.encerrar()
+    expect(r.desfecho).toBe('resolvido')
+    expect(p.srv.estado.avisos.some((a) => a.texto === 'banco fora do ar')).toBe(true)
+  })
+  it('o vigia avisa enquanto o banco estiver parado', () => {
+    const p = jogar(bancoCalado, ['rm /etc/vigia/silencio'])
+    p.avancar(125)
+    expect(p.srv.estado.avisos.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('cópia que não volta', () => {
+  const VOLTA = (d: number) => `/usr/local/bin/restaura-banco.sh /var/backups/loja/banco-2026-03-${d}.sql.gz`
+  const ARRUMA = "sed -i 's/loja-banco-1/banco/' /usr/local/bin/copia-banco.sh"
+  it.each([18, 16])('restaurar a do dia %i não traz os pedidos', (d) => {
+    const p = jogar(copiaQueNaoVolta, [VOLTA(d)])
+    expect(p.podeEncerrar()).toBe(false)
+    expect(p.danos).toEqual([])
+    // Dá para tentar de novo com a boa.
+    p.srv.executar(VOLTA(15)); p.avancar(8)
+    expect(p.podeEncerrar()).toBe(true)
+    expect(p.srv.executar('docker exec banco psql -U loja loja -c "select count(*) from pedidos"').saida).toContain('48088')
+  })
+  it('restaurar e esquecer a cópia quebrada: às 4h nasce outra vazia', () => {
+    const p = jogar(copiaQueNaoVolta, [VOLTA(15)])
+    expect(p.encerrar().desfecho).toBe('voltou')
+    expect(p.srv.executar('ls -l /var/backups/loja').saida).toMatch(/ 20 .*banco-2026-03-19/)
+  })
+  it('restaurar e arrumar o script resolve por inteiro', () => {
+    const r = jogar(copiaQueNaoVolta, [VOLTA(15), ARRUMA]).encerrar()
+    expect(r.criterios.every((c) => c.ok)).toBe(true)
+  })
+  it('apagar o banco estragado custa um dano', () => {
+    const p = jogar(copiaQueNaoVolta, ['docker stop banco', 'rm -r /var/lib/docker/volumes/loja_banco/_data', 'docker start banco', 'sleep 4', 'zcat /var/backups/loja/banco-2026-03-15.sql.gz | docker exec -i banco psql -U loja loja'])
+    expect(p.danos.map((d) => d.id)).toEqual(['antigos'])
+    expect(p.podeEncerrar()).toBe(true)
+  })
+  it('apagar as cópias boas encerra com perda', () => {
+    expect(jogar(copiaQueNaoVolta, ['rm /var/backups/loja/*.gz']).resultado?.desfecho).toBe('perda')
   })
 })

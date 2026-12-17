@@ -51,6 +51,8 @@ export interface Processo {
   cpuKernel: number
   cpuSegundos: number
   memMb: number
+  /** MB por minuto que ele pede e nunca devolve. */
+  vaza?: number
   inicio: number
   conteiner?: string
   pidInterno?: number
@@ -76,6 +78,8 @@ export type Condicao =
   | { conteiner: string; esta: 'no-ar' | 'rodando' | 'parado' | 'ausente' | 'reiniciando' }
   | { arquivo: string; existe: boolean }
   | { arquivo: string; contem: string }
+  /** O texto é um JSON que abre? */
+  | { arquivo: string; json: true }
   | { arquivo: string; maiorQueMb: number }
   /** Procura pelo nome em qualquer pasta. */
   | { arquivoChamado: string; existe: boolean }
@@ -85,6 +89,8 @@ export type Condicao =
   | { cargaPorNucleoAbaixoDe: number }
   | { memoriaLivreMb: number }
   | { rodou: string }
+  /** Alguém recebeu um aviso com este texto (durante um ensaio, só valem os avisos dele). */
+  | { avisou: string }
   | { todas: Condicao[] }
   | { alguma: Condicao[] }
   | { nao: Condicao }
@@ -95,6 +101,8 @@ export interface Necessidade {
   de: Condicao
   /** `morre` derruba o contêiner; `erra` mantém de pé, mas respondendo erro. */
   senao: 'morre' | 'erra'
+  /** Só é conferido ao subir: quem já está de pé não percebe a mudança. */
+  soNaPartida?: boolean
   codigo?: number
   registro: string[]
   /** Como a corrente de causa descreve isto. */
@@ -122,7 +130,13 @@ export interface Programa {
   cpuKernel?: number
   memMb: number
   vazaMbPorMinuto?: number
-  filhos?: { comando: string; nome: string; cpu: number; memMb: number }[]
+  /** Só vaza enquanto isto valer. Os filhos podem vazar também. */
+  vazaEnquanto?: Condicao
+  /** Como a corrente de causa descreve o vazamento. */
+  vazaPorque?: string
+  filhos?: { comando: string; nome: string; cpu: number; memMb: number; vazaMbPorMinuto?: number }[]
+  /** Primeira partida com a pasta vazia: o que o programa cria (o `initdb` do banco). */
+  inicia?: { seFaltar: string; cria: Record<string, SementeArquivo>; registro: string[] }
   /** Segundos entre nascer e começar a atender. */
   partida: number
   aoSubir: string[]
@@ -147,6 +161,8 @@ export interface DefConteiner {
   montagens?: { origem: string; destino: string; volume?: string }[]
   /** arquivos próprios do contêiner (caminho interno → texto) */
   arquivos?: Record<string, string>
+  /** Certificado que o programa lê ao subir (ou ao recarregar) e guarda na memória. */
+  tls?: { arquivo: string }
   limiteCpus?: number
   limiteMemMb?: number
   temSaude?: boolean
@@ -175,6 +191,8 @@ export interface Conteiner {
   registros: LinhaRegistro[]
   contadorFala: number
   proximoPid: number
+  /** O certificado em uso, que pode não ser mais o que está no disco. */
+  tls?: { dominio: string; de: number; ate: number; evento?: number }
 }
 
 export interface Imagem {
@@ -237,7 +255,9 @@ export interface Estado {
   /** Evento vigente sobre cada coisa. */
   fatos: Record<string, number>
   carga: [number, number, number]
-  site: { http: number; latencia: number; desde: number; foraDesde?: number; segundosFora: number; rota: string[] }
+  site: { http: number; latencia: number; desde: number; foraDesde?: number; segundosFora: number; rota: string[]; /** Por que o navegador recusa, quando recusa. */ recusa?: string }
+  /** O que chegou no telefone de quem está de plantão. */
+  avisos: { t: number; texto: string }[]
   medidas: Medida[]
   sequencia: { pid: number; inode: number; evento: number; aleatorio: number }
 }
@@ -247,7 +267,10 @@ export interface Estado {
 export type SementeArquivo =
   | string
   | { texto: string; executavel?: boolean; dono?: string }
-  | { mb: number; dono?: string; diasAtras?: number }
+  | { mb: number; dono?: string; diasAtras?: number; em?: string }
+  /** Texto com tamanho próprio: um banco exportado tem começo, fim e 400 MB no meio. */
+  | { texto: string; mb: number; dono?: string; diasAtras?: number; /** Data exata, no lugar de `diasAtras`. */ em?: string }
+  | { certificado: { dominio: string; de: string; ate: string } }
 
 export interface DefServidor {
   nome: string
@@ -289,12 +312,17 @@ export interface Falha {
   /** Segundos simulados antes de a pessoa assumir. A queda acontece aqui dentro. */
   antes: number
   /** Coisas que acontecem sozinhas, contadas do começo da simulação. */
-  agenda: { em: number; cria: Record<string, SementeArquivo>; evento: string }[]
+  agenda: { em: number; evento: string; cria?: Record<string, SementeArquivo>; /** Contêineres que alguém desliga. */ para?: string[]; /** A que fato isto se refere, se não for aos arquivos criados. */ sobre?: string }[]
   objetivos: { texto: string; quando: Condicao }[]
   danos: { id: string; quando: Condicao; texto: string; fatal?: boolean }[]
   ressalvas: { quando: Condicao; texto: string }[]
   dicas: Dica[]
   /** Horas que o servidor roda sozinho depois que a pessoa encerra o chamado. */
   provaHoras: number
+  /**
+   * Um teste no meio da noite, para falhas em que o site no ar não prova nada:
+   * derrubar algo de novo e ver se alguém é avisado, conferir se a cópia presta.
+   */
+  ensaio?: { as: string; evento: string; derruba?: string; exige: Condicao; prazo: number; /** O que dizer quando passa. */ passou: string; titulo: string; texto: string }
   causa: string
 }

@@ -3,7 +3,7 @@ import type { No } from '../tipos.ts'
 import { MB } from '../tipos.ts'
 import type { Contexto } from '../shell/interprete.ts'
 import type { Passos } from '../servidor.ts'
-import { curinga, dataLs, humano, lerTamanho, tabela } from '../util.ts'
+import { FIM_DO_DUMP, curinga, dataLs, humano, lerTamanho, tabela } from '../util.ts'
 import { type DefComando, juntarLinhas, ler, linhas } from './comum.ts'
 
 const FALTA = 'No such file or directory'
@@ -18,7 +18,7 @@ function abrir(c: Contexto, nomes: string[]): { nome: string; texto: string; tam
     const no = c.srv.no(c.srv.resolver(c.sessao, n), c.sessao)
     if (!no) c.err(`${c.nome}: ${n}: ${FALTA}\n`)
     else if (no.tipo === 'dir') c.err(`${c.nome}: ${n}: Is a directory\n`)
-    else if (no.conteudo === undefined && !no.registroDe) { r.push({ nome: n, texto: '', tamanho: no.tamanho }); c.err(`plantão: ${n} é binário (${humano(no.tamanho)}), não há texto para mostrar\n`) }
+    else if ((no.conteudo === undefined && !no.registroDe) || /\.gz$|\/(base|global)\//.test(n)) { r.push({ nome: n, texto: '', tamanho: no.tamanho }); c.err(`plantão: ${n} é binário (${humano(no.tamanho)}), não há texto para mostrar\n`) }
     else r.push({ nome: n, texto: c.srv.lerArquivo(no), tamanho: no.tamanho })
   }
   return r
@@ -261,10 +261,12 @@ function mvcp(c: Contexto): number {
       if (fs.tamanhoDe(copia) > c.srv.livre) { c.err(`cp: error writing '${destino}': No space left on device\n`); cod = 1; continue }
       if (copia.tipo === 'arq') { copia.mtime = c.srv.estado.agora; if (copia.registroDe) { copia.conteudo = c.srv.lerArquivo(n as typeof copia); delete copia.registroDe } }
       pai.filhos[fs.nomeDe(para)] = copia
+      c.srv.mexeram(para, `recebeu uma cópia de ${fs.nomeDe(real) === fs.nomeDe(para) ? real : fs.nomeDe(real)}`, real)
     } else {
       fs.tirar(c.srv.estado.raiz, real)
       pai.filhos[fs.nomeDe(para)] = n
       if (c.srv.fato(`arquivo:${real}`)) c.srv.evento('neutro', `arquivo:${real}`, `${real} foi movido para ${para}`, [c.srv.causa])
+      c.srv.mexeram(para, `recebeu ${fs.nomeDe(real)}`, real)
     }
     c.srv.medirDisco()
   }
@@ -434,6 +436,50 @@ function* xargs(c: Contexto): Passos {
   return cod
 }
 
+/** `zcat`, `gunzip -c`, `gzip -t` e `gzip -l`: ler um .gz sem tirar do lugar. */
+function* abrirGz(c: Contexto, o: ReturnType<typeof ler>): Passos {
+  let cod = 0
+  if (c.nome === 'gunzip' && !o.tem('-c', '-t')) { c.err('plantão: use `gunzip -c` ou `zcat`, que não mexem no original\n'); return 1 }
+  if (o.tem('-l')) c.out('         compressed        uncompressed  ratio uncompressed_name\n')
+  for (const x of o.resto) {
+    const n = c.srv.no(c.srv.resolver(c.sessao, x), c.sessao)
+    if (n?.tipo !== 'arq') { c.err(`gzip: ${x}: ${n ? 'Is a directory' : FALTA}\n`); cod = 1; continue }
+    if (!x.endsWith('.gz')) { c.err(`gzip: ${x}: not in gzip format\n`); cod = 1; continue }
+    const texto = n.conteudo ?? ''
+    const dentro = n.tamanho <= 20 ? 0 : Math.round(n.tamanho / 0.22)
+    if (o.tem('-l')) { c.out(`${String(n.tamanho).padStart(19)} ${String(dentro).padStart(19)} ${dentro ? ' 78.0%' : '  0.0%'} ${x.slice(0, -3)}\n`); continue }
+    if (n.tamanho > 50 * MB) { c.ocupar(0.9, 0.1); yield o.tem('-t') ? 3 : c.tty ? 1 : 6 }
+    if (!o.tem('-t')) { c.out(texto); c.volume(dentro); if (c.tty && dentro > MB) c.err(`plantão: são ${humano(dentro)} de texto; mostrei só o começo e o fim\n`) }
+    if (texto && !texto.includes(FIM_DO_DUMP) && texto.startsWith('--\n-- PostgreSQL')) { c.err(`\ngzip: ${x}: unexpected end of file\n`); cod = 1 }
+  }
+  return cod
+}
+
+/** `diff` e `cmp`: linha a linha, pela maior sequência em comum. */
+function diff(c: Contexto): number {
+  const o = ler(c.args)
+  if (o.resto.length !== 2) { c.err(`${c.nome}: missing operand\n`); return 2 }
+  const [a, b] = abrir(c, o.resto) as ({ nome: string; texto: string } | undefined)[]
+  if (!a || !b) return 2
+  if (a.texto === b.texto) return 0
+  if (c.nome === 'cmp') { if (!o.tem('-s')) { let i = 0; while (a.texto[i] === b.texto[i]) i++; c.out(`${a.nome} ${b.nome} differ: byte ${i + 1}, line ${a.texto.slice(0, i).split('\n').length}\n`) } return 1 }
+  const x = linhas(a.texto)
+  const y = linhas(b.texto)
+  const t = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0))
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) t[i]![j] = x[i] === y[j] ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!)
+  const faixa = (p: number, n: number) => (n > 1 ? `${p + 1},${p + n}` : String(p + n))
+  for (let i = 0, j = 0; i < x.length || j < y.length;) {
+    if (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; continue }
+    const i0 = i
+    const j0 = j
+    while ((i < x.length || j < y.length) && !(i < x.length && j < y.length && x[i] === y[j])) { if (j >= y.length || (i < x.length && t[i + 1]![j]! >= t[i]![j + 1]!)) i++; else j++ }
+    const s = i - i0
+    const e = j - j0
+    c.out(`${faixa(i0, s)}${s && e ? 'c' : s ? 'd' : 'a'}${faixa(j0, e)}\n${x.slice(i0, i).map((l) => `< ${l}\n`).join('')}${s && e ? '---\n' : ''}${y.slice(j0, j).map((l) => `> ${l}\n`).join('')}`)
+  }
+  return 1
+}
+
 const O = { h: { v: '-h', d: 'tamanhos fáceis de ler' } }
 
 export const ARQUIVOS: DefComando[] = [
@@ -521,9 +567,11 @@ export const ARQUIVOS: DefComando[] = [
     return 0
   } },
   { nome: 'xargs', grupo: 'outros', resumo: 'passa a entrada como argumentos', args: ['comando'], faz: xargs },
-  { nome: 'gzip', grupo: 'outros', resumo: 'comprime', args: ['caminho'], *faz(c) {
+  { nome: 'gzip', grupo: 'arquivos', resumo: 'comprime, ou confere um .gz', args: ['caminho'], opcoes: [{ v: '-t', d: 'só confere se está inteiro' }, { v: '-l', d: 'tamanho com e sem compressão' }], *faz(c) {
+    const o = ler(c.args)
+    if (o.tem('-t', '-l', '-d', '-c') || c.nome !== 'gzip') return yield* abrirGz(c, o)
     const a = ler(c.args).resto
-    if (!a.length) { c.out(c.entrada ?? ''); c.volume(Math.round(c.volumeEntrada * 0.22)); return 0 }
+    if (!a.length) { c.out(c.entrada ?? ''); c.volume(20 + Math.round(c.volumeEntrada * 0.22)); return 0 }
     for (const x of a) {
       const r = c.srv.resolver(c.sessao, x)
       const n = c.srv.no(r)
@@ -536,4 +584,8 @@ export const ARQUIVOS: DefComando[] = [
     }
     return 0
   } },
+  { nome: 'zcat', grupo: 'arquivos', resumo: 'mostra um .gz sem descomprimir no disco', args: ['caminho'], *faz(c) { return yield* abrirGz(c, ler(c.args)) } },
+  { nome: 'gunzip', grupo: 'outros', resumo: 'descomprime', args: ['caminho'], *faz(c) { return yield* abrirGz(c, ler(c.args)) } },
+  { nome: 'diff', grupo: 'arquivos', resumo: 'o que muda entre dois arquivos', args: ['caminho', 'caminho'], faz: diff },
+  { nome: 'cmp', grupo: 'outros', resumo: 'dois arquivos são iguais?', args: ['caminho', 'caminho'], faz: diff },
 ]

@@ -425,7 +425,7 @@ export const DOCKER: DefComando[] = [
       compose: { resumo: 'o conjunto todo', sub: { ps: { resumo: 'situação' }, up: { resumo: 'cria e liga o que falta', opcoes: [{ v: '-d', d: 'em segundo plano' }], mexe: true }, restart: { resumo: 'religa', args: ['conteiner'], mexe: true }, down: { resumo: 'desmonta tudo', mexe: true } } },
       rm: { resumo: 'remove um parado', ...cont, opcoes: [{ v: '-f', d: 'mesmo ligado' }], mexe: true },
       rmi: { resumo: 'remove uma imagem', args: ['imagem'], mexe: true },
-      update: { resumo: 'muda limites', ...cont, opcoes: [{ v: '--cpus 1', d: 'no máximo um núcleo' }], mexe: true },
+      update: { resumo: 'muda limites', ...cont, opcoes: [{ v: '--cpus 1', d: 'no máximo um núcleo' }, { v: '--memory 1g', d: 'no máximo 1 GB de memória' }], mexe: true },
       kill: { resumo: 'desliga à força', ...cont, mexe: true },
     },
   },

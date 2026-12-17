@@ -9,6 +9,8 @@ export interface Prova {
   fim: number
   /** Quando o site caiu de novo, se caiu. */
   voltou?: { t: number; corrente: Evento[] }
+  /** O teste da madrugada, se a fase tem um. */
+  ensaio?: { t: number; ok: boolean }
 }
 export interface Resultado {
   desfecho: 'resolvido' | 'voltou' | 'perda'
@@ -44,7 +46,12 @@ export class Plantao {
     this.srv.avancar(1)
     for (let s = 0; s < falha.antes; s++) {
       for (const a of falha.agenda) if (a.em === s) {
-        for (const [c, x] of Object.entries(a.cria)) { semear(this.srv.estado, c, x); this.srv.evento('origem', `arquivo:${c}`, a.evento) }
+        let ev: number | undefined
+        for (const [c, x] of Object.entries(a.cria ?? {})) { semear(this.srv.estado, c, x); if (!a.sobre) ev = this.srv.evento('origem', `arquivo:${c}`, a.evento) }
+        ev ??= this.srv.evento('origem', a.sobre ?? 'mao', a.evento)
+        this.srv.causa = ev
+        for (const n of a.para ?? []) this.srv.parar(this.srv.conteiner(n)!)
+        this.srv.causa = null
       }
       this.srv.avancar(1)
     }
@@ -111,6 +118,8 @@ export class Plantao {
       case 'escrita': return new RegExp(`logs.*\\b${nome}\\b|-json\\.log|find .*-size|du .*containers`)
       case 'cpu': return /^(uptime|top|htop|ps)\b|docker stats/
       case 'processo': return /^(top|htop|ps aux|ps -e|pgrep)|docker (top|exec \S+ ps)/
+      case 'memoria': return alvo ? /docker stats|^(ps aux|top|htop)/ : /dmesg|journalctl|^(free|top|htop)/
+      case 'cert': return /curl .*(https|loja\.example)|openssl/
       case 'cron': return /journalctl|systemctl status cron|cron\.d/
       case 'arquivo': return new RegExp(nome)
       default: return /.^/
@@ -132,10 +141,29 @@ export class Plantao {
     const prova: Prova = { medidas: [], inicio: this.srv.estado.agora, fim: 0 }
     const e = this.srv.estado
     let fora = 0
+    const en = this.falha.ensaio
+    const dia = Math.floor(e.agora / 86400) * 86400
+    // Quem encerra depois da hora marcada faz o teste em seguida.
+    const marca = en ? Math.max(e.agora + 60, dia + Date.parse(`1970-01-01T${en.as}:00Z`) / 1000) : Infinity
+    const fim = marca + (en?.prazo ?? 0)
     for (let s = 0; s < this.falha.provaHoras * 3600; s++) {
       this.srv.avancar(1)
+      if (en && e.agora === marca) {
+        this.srv.avisosDesde = e.agora
+        const ev = this.srv.evento('origem', 'ensaio', en.evento)
+        const c = en.derruba ? this.srv.conteiner(en.derruba) : undefined
+        if (c?.estado === 'running') this.srv.cair(c, 1, `${c.def.nome} saiu com código 1`, [ev])
+      }
+      if (en && e.agora === fim) {
+        const ok = this.srv.vale(en.exige)
+        prova.ensaio = { t: e.agora, ok }
+        if (!ok) { prova.voltou = { t: e.agora, corrente: [] }; break }
+        // Avisada, a pessoa liga de volta e a noite segue.
+        const c = en.derruba ? this.srv.conteiner(en.derruba) : undefined
+        if (c && c.estado === 'exited') this.srv.ligar(c)
+      }
       if (s % 60 === 59) { prova.medidas.push(e.medidas.at(-1)!); prova.fim = e.agora; yield prova }
-      fora = e.site.http === 200 ? 0 : fora + 1
+      fora = e.site.http === 200 || (e.agora >= marca && e.agora <= fim + 30) ? 0 : fora + 1
       if (fora >= 60) {
         const id = e.fatos.site!
         prova.voltou = { t: e.site.foraDesde ?? e.agora, corrente: this.srv.corrente(id) }

@@ -1,4 +1,4 @@
-import { ESTADO_PT, fotoDisco, fotoProcessos, hora, humano, type Conteiner, type Plantao } from 'plantao-motor'
+import { ESTADO_PT, fotoDisco, fotoMemoria, fotoProcessos, hora, humano, lerCertificado, type Conteiner, type Plantao } from 'plantao-motor'
 import { esc, pintar } from '../dom.ts'
 
 /**
@@ -26,7 +26,7 @@ export class PorDentro {
 
   desenhar(): void {
     pintar(this.el, `<section><h2>O caminho de um pedido</h2>${this.mapa()}</section><section><h2>Da causa até a queda</h2>${corrente(this.p)}</section>
-<section><h2>O que cada comando fez</h2>${efeitos(this.p)}</section><section><h2>Quem está com o processador</h2>${this.processos()}</section><section><h2>Quem está com o disco</h2>${this.disco()}</section>`)
+<section><h2>O que cada comando fez</h2>${efeitos(this.p)}</section><section><h2>Quem está com o processador</h2>${this.processos()}</section><section><h2>Quem está com a memória</h2>${this.memoria()}</section><section><h2>Quem está com o disco</h2>${this.disco()}</section>`)
   }
 
   private mapa(): string {
@@ -45,8 +45,8 @@ export class PorDentro {
     const cpu = s.demandaCpu / e.maquina.nucleos
     const mem = s.memUsada / e.maquina.memMb
     const trilho = (n: string, v: number, t: string, mal: boolean) => `<div class="pd-trilho${mal ? ' mal' : ''}"><b>${n}</b><i><u style="width:${Math.min(100, v * 100).toFixed(1)}%"></u></i><span>${t}</span></div>`
-    return `<div class="pd-mapa"><div class="pd-no cliente ${e.site.http === 200 ? 'ok' : 'mal'}"><b>cliente</b><span>${e.site.http === 200 ? 'recebe 200' : e.site.http ? `recebe ${e.site.http}` : 'sem conexão'}</span><small>${Math.round(Math.min(5000, e.site.latencia))} ms</small></div>${fio(s.vale({ conteiner: pr, esta: 'rodando' }))}${caixa(s.conteiner(pr), pr)}${fio(s.vale({ conteiner: we, esta: 'rodando' }) && e.site.http !== 504)}${caixa(s.conteiner(we), we)}${fio(vivo('banco'))}${caixa(s.conteiner('banco'), 'banco')}</div>
-<div class="pd-base"><div class="pd-trilhos">${trilho('Disco', uso, `${humano(s.livre)} livres`, uso > 0.85)}${trilho('Processador', cpu, `querem ${s.demandaCpu.toFixed(1).replace('.', ',')} de ${e.maquina.nucleos} núcleos`, cpu > 0.9)}${trilho('Memória', mem, `${humano((e.maquina.memMb - s.memUsada) * 1048576)} livres`, mem > 0.85)}</div>${caixa(s.conteiner('fila'), 'fila')}</div>`
+    return `<div class="pd-mapa"><div class="pd-no cliente ${e.site.http === 200 ? 'ok' : 'mal'}"><b>cliente</b><span>${e.site.http === 200 ? 'recebe 200' : e.site.http ? `recebe ${e.site.http}` : e.site.recusa ? `recusa: ${e.site.recusa}` : 'sem conexão'}</span><small>${Math.round(Math.min(5000, e.site.latencia))} ms</small></div>${fio(s.vale({ conteiner: pr, esta: 'rodando' }))}${caixa(s.conteiner(pr), pr)}${fio(s.vale({ conteiner: we, esta: 'rodando' }) && e.site.http !== 504)}${caixa(s.conteiner(we), we)}${fio(vivo('banco'))}${caixa(s.conteiner('banco'), 'banco')}</div>
+<div class="pd-base"><div class="pd-trilhos">${trilho('Disco', uso, `${humano(s.livre)} livres`, uso > 0.85)}${trilho('Processador', cpu, `querem ${s.demandaCpu.toFixed(1).replace('.', ',')} de ${e.maquina.nucleos} núcleos`, cpu > 0.9)}${trilho('Memória', mem, `${humano((e.maquina.memMb - s.memUsada) * 1048576)} livres`, mem > 0.85)}</div><div class="pd-outros">${s.def.conteineres.filter((d) => ![pr, we, 'banco'].includes(d.nome)).map((d) => caixa(s.conteiner(d.nome), d.nome)).join('')}</div></div>${this.certificado()}`
   }
 
   private processos(): string {
@@ -60,6 +60,23 @@ export class PorDentro {
     }).join('')}</div><p class="pd-detalhe">${sel ? `<code>${sel.pid}</code> <code>${esc(sel.comando)}</code> desde ${hora(sel.inicio)}, com ${(sel.cpuTem * 100).toFixed(0)}% de um núcleo (${Math.round(sel.cpuKernel * 100)}% disso no kernel).${ev && ev.tipo === 'ruim' ? ` ${esc(maiuscula(ev.texto))}.` : ''}` : 'Cada quadrado é um processo. Cheio: quer um núcleo inteiro só para ele. Toque para ver qual é.'}</p>`
   }
 
+  /** O que o proxy tem na memória contra o que está no disco: podem ser diferentes. */
+  private certificado(): string {
+    const s = this.p.srv
+    const c = s.conteiner(s.estado.site.rota[0]!)
+    if (!c?.tls || !c.def.tls) return ''
+    const n = s.no(c.def.tls.arquivo)
+    const disco = n?.tipo === 'arq' ? lerCertificado(s.lerArquivo(n)) : null
+    const dia = (t: number) => new Date(t * 1000).toLocaleString('pt-BR', { timeZone: 'UTC', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    const v = (t: number | undefined) => (t === undefined ? 'ilegível' : `${t <= s.estado.agora ? 'venceu' : 'vence'} em ${dia(t)}`)
+    return `<dl class="pd-cert"><div class="${c.tls.ate <= s.estado.agora ? 'mal' : ''}"><dt>Certificado na memória do proxy</dt><dd>${v(c.tls.ate)}</dd></div><div class="${!disco || disco.ate <= s.estado.agora ? 'mal' : ''}"><dt>Certificado no disco</dt><dd>${v(disco?.ate)}</dd></div></dl>`
+  }
+
+  private memoria(): string {
+    const total = this.p.srv.estado.maquina.memMb
+    return `<ol class="pd-disco">${fotoMemoria(this.p.srv).map((x) => `<li><b>${esc(x.nome)}</b><span>${humano(x.mb * 1048576)}</span><i style="width:${((100 * x.mb) / total).toFixed(1)}%"></i><small>${x.processos} ${x.processos === 1 ? 'processo' : 'processos'}, ${x.limite ? `limite de ${humano(x.limite * 1048576)}` : x.nome === 'servidor' ? 'fora dos contêineres' : 'sem limite'}</small></li>`).join('')}</ol>`
+  }
+
   private disco(): string {
     const f = fotoDisco(this.p.srv)
     const max = f[0]?.bytes ?? 1
@@ -67,7 +84,8 @@ export class PorDentro {
   }
 }
 
-const maiuscula = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+/** Nome de arquivo no começo da frase fica como é: `web.json`, não `Web.json`. */
+export const maiuscula = (s: string) => (/^\S*[./]\S/.test(s) ? s : s[0]!.toUpperCase() + s.slice(1))
 
 /** Do primeiro acontecimento até o site cair. Elo não investigado fica fechado. */
 export function corrente(p: Plantao): string {

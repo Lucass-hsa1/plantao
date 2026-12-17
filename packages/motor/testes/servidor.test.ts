@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { loja, VOLUME_BANCO } from '../../fases/src/comum/loja.ts'
-import { caminhoRegistro, GB, MB, Servidor, type DefServidor } from '../src/index.ts'
+import { caminhoRegistro, GB, MB, Plantao, Servidor, validarFalha, type DefServidor } from '../src/index.ts'
+import { chaveVazia } from '../exemplos/do-zero.ts'
 
 const novo = (muda?: (d: DefServidor) => void) => { const d = loja({ imagensVelhas: 2, cacheMb: 500 }); muda?.(d); return new Servidor(d, Date.UTC(2026, 2, 19, 3) / 1000) }
 const mudo = { texto: () => {}, quadro: () => {} }
@@ -231,5 +232,16 @@ describe('completar, o motor do Tab e dos botões do celular', () => {
   it('tudo que ele sugere como comando existe', () => {
     const s = novo()
     for (const i of s.completar('').itens) expect(s.executar(`which ${i.texto}`).codigo).toBe(0)
+  })
+})
+
+describe('o motor sem as fases do jogo', () => {
+  it('uma falha escrita do zero acontece, é explicada e se resolve', () => {
+    expect(validarFalha(chaveVazia)).toEqual([])
+    const p = new Plantao(chaveVazia)
+    expect(p.correnteDaQueda()[0]!.evento.texto).toBe('alguém salvou a chave vazia')
+    p.srv.executar('cp /srv/site/chave.anterior /srv/site/chave && docker restart site')
+    p.avancar(30)
+    expect(p.encerrar().desfecho).toBe('resolvido')
   })
 })

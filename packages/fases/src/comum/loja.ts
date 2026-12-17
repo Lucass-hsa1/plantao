@@ -1,3 +1,4 @@
+import { dump } from 'plantao-motor'
 import type { DefConteiner, DefServidor, SementeArquivo } from 'plantao-motor'
 
 /**
@@ -7,7 +8,7 @@ import type { DefConteiner, DefServidor, SementeArquivo } from 'plantao-motor'
 export const PEDIDOS = '/srv/loja/fila/pendentes'
 export const VOLUME_BANCO = '/var/lib/docker/volumes/loja_banco/_data'
 
-const COMPOSE = `name: loja
+export const COMPOSE = `name: loja
 services:
   proxy:
     image: nginx:1.27-alpine
@@ -93,9 +94,11 @@ export function fila(): DefConteiner {
 /** Uma versão nova por semana, e a anterior nunca é apagada. */
 const versoes = (n: number) => Array.from({ length: n }, (_, i) => ({ nome: `loja-web:3.${8 - Math.ceil((i + 1) / 2)}.${(i + 1) % 2}`, mb: 1184 + ((i * 37) % 60), diasAtras: 17 + i * 8 }))
 
+export const LEIA_ME = 'Loja num servidor só.\n\nSubir o que falta:      cd /srv/loja && docker compose up -d\nCópia do banco:         /var/backups/loja, todo dia às 4h\nPedido com defeito:     mover para fila/quarentena, nunca apagar\n'
+
 export function loja(muda: { imagensVelhas: number; cacheMb: number; arquivos?: Record<string, SementeArquivo>; conteineres?: DefConteiner[] }): DefServidor {
   const copias: Record<string, SementeArquivo> = {}
-  for (let i = 1; i <= 5; i++) copias[`/var/backups/loja/banco-2026-03-${String(19 - i).padStart(2, '0')}.sql.gz`] = { mb: 412 - i * 2, diasAtras: i }
+  for (let i = 1; i <= 5; i++) copias[`/var/backups/loja/banco-2026-03-${String(19 - i).padStart(2, '0')}.sql.gz`] = { texto: dump(48212 - i * 31, `2026-03-${String(19 - i).padStart(2, '0')}T04:00:02`), mb: 412 - i * 2, em: `2026-03-${String(19 - i).padStart(2, '0')}T04:00:21Z` }
   return {
     nome: 'loja', dominio: 'loja.example', nucleos: 4, memMb: 7940, discoGb: 40,
     arquivos: {
@@ -103,7 +106,7 @@ export function loja(muda: { imagensVelhas: number; cacheMb: number; arquivos?: 
       '/var/log/journal/sistema.journal': { mb: 820 }, '/var/log/auth.log': { mb: 14 },
       '/var/cache/apt/archives/pacotes.deb': { mb: 310, diasAtras: 20 },
       '/srv/loja/compose.yml': COMPOSE, [`${PEDIDOS}/`]: '', '/srv/loja/fila/quarentena/': '',
-      '/srv/loja/LEIA-ME': 'Loja num servidor só.\n\nSubir o que falta:      cd /srv/loja && docker compose up -d\nCópia do banco:         /var/backups/loja, todo dia às 4h\nPedido com defeito:     mover para fila/quarentena, nunca apagar\n',
+      '/srv/loja/LEIA-ME': LEIA_ME,
       [`${VOLUME_BANCO}/PG_VERSION`]: '16\n', [`${VOLUME_BANCO}/base/16384/tabelas`]: { mb: 2890, dono: '70' }, [`${VOLUME_BANCO}/pg_wal/000000010000000300000041`]: { mb: 160, dono: '70' },
       '/etc/cron.d/copia-banco': '# cópia diária do banco\n0 4 * * * root /usr/local/bin/copia-banco.sh\n',
       '/usr/local/bin/copia-banco.sh': { executavel: true, texto: '#!/bin/sh\ndocker exec banco pg_dump -U loja loja | gzip > /var/backups/loja/banco-$(date +%F).sql.gz\nfind /var/backups/loja -name "*.gz" -mtime +5 -delete\n' },

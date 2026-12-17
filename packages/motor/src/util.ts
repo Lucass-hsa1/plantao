@@ -95,3 +95,20 @@ export function curinga(p: string): RegExp {
   }
   return new RegExp(`^${r}$`)
 }
+
+// ── Certificados e cópias de banco: texto que se lê de volta ────────────────
+
+export function escreverCertificado(dominio: string, de: number, ate: number): string {
+  const b = btoa(JSON.stringify({ dominio, de, ate, emissor: 'Autoridade de Exemplo R3' }))
+  return `-----BEGIN CERTIFICATE-----\n${b.match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`
+}
+export function lerCertificado(texto: string): { dominio: string; de: number; ate: number; emissor: string } | null {
+  const m = /-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/.exec(texto)
+  try { return m ? JSON.parse(atob(m[1]!.replace(/\s/g, ''))) : null } catch { return null }
+}
+/** "Mar 19 03:00:30 2026 GMT", como o openssl escreve. */
+export const dataTls = (t: number) => `${dataSyslog(t)} ${data(t).getUTCFullYear()} GMT`
+
+/** Começo e fim de um `pg_dump`. Sem a última linha, a cópia ficou pela metade. */
+export const FIM_DO_DUMP = '-- PostgreSQL database dump complete'
+export const dump = (pedidos: number | null, ate: string, inteiro = true) => `--\n-- PostgreSQL database dump\n--\n-- Dumped from database version 16.4\n${pedidos === null ? '' : `\nCREATE TABLE public.produtos (id integer, nome text, preco numeric);\nCREATE TABLE public.pedidos (id integer, cliente text, criado timestamp);\n\nCOPY public.pedidos (id, cliente, criado) FROM stdin;\n${pedidos}\tc-1190\t${ate}\n`}${inteiro ? `\\.\n\n--\n${FIM_DO_DUMP}\n--\n` : ''}`

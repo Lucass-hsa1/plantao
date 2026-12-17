@@ -1,5 +1,5 @@
 import * as fs from '../arquivos.ts'
-import { acharComando, DENTRO_DO_CONTEINER, DE_VERDADE } from '../comandos/registro.ts'
+import { acharComando, DENTRO_DO_CONTEINER, DE_VERDADE, SO_DENTRO } from '../comandos/registro.ts'
 import type { Passos, Saida, Servidor, Sessao } from '../servidor.ts'
 import type { Processo } from '../tipos.ts'
 import { curinga } from '../util.ts'
@@ -156,6 +156,9 @@ function* simples(srv: Servidor, c: Extract<Comando, { t: 'simples' }>, s: Sessa
   return yield* chamar(srv, palavras, s, f)
 }
 
+/** `$0`, `$1`... e `$#` de um script. */
+export const posicionais = (nome: string, args: string[]): Record<string, string> => ({ 1: '', 2: '', 0: nome, '#': String(args.length), '@': args.join(' '), ...Object.fromEntries(args.map((a, i) => [String(i + 1), a])) })
+
 /** Acha o comando, monta o contexto e garante que o processo some no fim. */
 export function* chamar(srv: Servidor, palavras: string[], s: Sessao, f: Fios): Passos {
   const [nome, ...args] = palavras as [string, ...string[]]
@@ -166,13 +169,14 @@ export function* chamar(srv: Servidor, palavras: string[], s: Sessao, f: Fios): 
     const n = srv.no(srv.resolver(s, nome), s)
     if (n?.tipo === 'arq' && n.conteudo !== undefined) {
       if (!n.executavel) { erro(`bash: ${nome}: Permission denied\n`); return 126 }
-      return yield* rodarLista(srv, analisar(n.conteudo.replace(/^#!.*\n/, '\n')), { ...s, env: { ...s.env, 0: nome } }, f)
+      return yield* rodarLista(srv, analisar(n.conteudo.replace(/^#!.*\n/, '\n')), { ...s, env: { ...s.env, ...posicionais(nome, args) } }, f)
     }
     if (!/^(\/usr)?\/s?bin\//.test(nome)) { erro(`bash: ${nome}: No such file or directory\n`); return 127 }
   }
   const cmd = acharComando(curto)
-  if (!cmd || (s.conteiner && !DENTRO_DO_CONTEINER.has(curto))) {
+  if (!cmd || (s.conteiner ? !DENTRO_DO_CONTEINER.has(curto) : SO_DENTRO[curto])) {
     if (s.conteiner) erro(`sh: ${nome}: not found\n`)
+    else if (SO_DENTRO[curto]) erro(`bash: ${nome}: command not found\nplantão: ele mora no contêiner. Tente \`docker exec ${SO_DENTRO[curto]} ${nome}\`.\n`)
     else if (DE_VERDADE[curto]) erro(`plantão: \`${curto}\` existe no Linux de verdade, mas não neste simulador. ${DE_VERDADE[curto]}\n`)
     else erro(`bash: ${nome}: command not found\n`)
     return 127

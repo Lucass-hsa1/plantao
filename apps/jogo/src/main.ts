@@ -18,8 +18,7 @@ import { Terminal } from './terminal.ts'
 const app = $('#app')
 let relogio = 0
 
-/** Placas que ainda não têm fase: gravadas, apagadas. */
-const FUTURAS = ['Reinício em laço', 'Banco calado', 'Memória no fim', 'Certificado vencido', 'Cópia que não volta']
+const NIVEL = { 1: 'fácil', 2: 'médio', 3: 'difícil' }
 const guardado = (id: string) => Number(localStorage.getItem(`plantao:${id}`) ?? 0)
 
 function parede(): void {
@@ -27,7 +26,7 @@ function parede(): void {
   document.body.className = ''
   app.onclick = null
   app.innerHTML = `<main class="parede"><header><h1>Plantão</h1><p>São 3 da manhã, o alerta tocou e o servidor caiu. Você tem um terminal. Ache a causa e resolva sem piorar.</p></header>
-<ul class="anunciador grande">${FALHAS.map((f) => `<li><button type="button" class="placa n2 pisca" data-fase="${f.id}"><span>${esc(f.placa)}</span><small>${esc(f.resumo)}</small><em>${guardado(f.id) ? `melhor: ${guardado(f.id)} de 5` : f.dificuldade === 1 ? 'comece por aqui' : 'mais difícil'}</em></button></li>`).join('')}${FUTURAS.map((t) => `<li><div class="placa n0"><span>${t}</span><small>ainda apagada</small></div></li>`).join('')}</ul>
+<ul class="anunciador grande">${FALHAS.map((f, i) => `<li><button type="button" class="placa n2 pisca" data-fase="${f.id}"><span>${esc(f.placa)}</span><small>${esc(f.resumo)}</small><em>${guardado(f.id) ? `melhor: ${guardado(f.id)} de 5` : i === 0 ? 'comece por aqui' : NIVEL[f.dificuldade]}</em></button></li>`).join('')}</ul>
 <footer><p>O servidor é simulado dentro desta página. Nenhum comando chega a uma máquina de verdade, então pode errar à vontade.</p><p>Nunca usou Linux? As dicas levam até o fim, e no celular os comandos são montados por peças.</p></footer></main>`
   app.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-fase]')
@@ -101,7 +100,8 @@ function turno(p: Plantao): void {
     $('.encerra').classList.toggle('pronto', pode)
     pintar($('.registrador'), registrador(p, ponto))
     const d = p.dica()
-    pintar($('.chamado'), `<div class="objetivos"><h2>Para encerrar</h2><ul>${p.objetivos().map((o) => `<li class="${o.ok ? 'sim' : ''}"><i></i>${esc(o.texto)}<span class="so-leitor">${o.ok ? ', feito' : ', falta'}</span></li>`).join('')}</ul></div>
+    const avisos = p.srv.estado.avisos.slice(-3)
+    pintar($('.chamado'), `${avisos.length ? `<div class="avisos" role="status"><h2>No seu telefone</h2><ul>${avisos.map((a) => `<li><time>${hora(a.t).slice(0, 5)}</time>${esc(a.texto)}</li>`).join('')}</ul></div>` : ''}<div class="objetivos"><h2>Para encerrar</h2><ul>${p.objetivos().map((o) => `<li class="${o.ok ? 'sim' : ''}"><i></i>${esc(o.texto)}<span class="so-leitor">${o.ok ? ', feito' : ', falta'}</span></li>`).join('')}</ul></div>
 <div class="dica"><h2>${d?.passos.length ? 'Dica' : 'O chamado'}</h2>${d?.passos.length ? `<ol>${d.passos.map((x) => `<li>${esc(x.texto).replace(/`([^`]+)`/g, '<code>$1</code>')}${x.comando ? `<button type="button" data-cmd="${esc(x.comando)}"><code>${esc(x.comando)}</code><span>Rodar</span></button>` : ''}</li>`).join('')}</ol>` : `<p>${p.falha.chamado.map((m) => `<b>${esc(m.de)}:</b> ${esc(m.texto)}`).join('<br>')}</p>`}${d && d.restam ? `<button type="button" class="botao claro pede">${d.passos.length ? 'Mais uma dica' : 'Pedir uma dica'}</button>` : ''}</div>`)
     if (aberto) painel.desenhar()
   }

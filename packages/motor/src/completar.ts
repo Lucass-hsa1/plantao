@@ -99,7 +99,7 @@ function valores(srv: Servidor, tipo: TipoArg, atual: string): Sugestao[] {
     case 'volume': { const n = srv.no('/var/lib/docker/volumes'); return n?.tipo === 'dir' ? Object.entries(n.filhos).map(([k, x]) => v(k, humano(fs.tamanhoDe(x)))) : [] }
     case 'endereco': return [v('localhost', 'o próprio servidor'), v(`https://${e.maquina.dominio}`, 'pelo endereço público')]
     case 'comando': return TODOS.filter((d) => d.grupo !== 'outros').map((d) => v(d.nome, d.resumo))
-    case 'dentro': return [v('ps', 'processos lá dentro'), v('ls', 'arquivos'), v('cat', 'mostra um arquivo'), v('df', 'disco'), v('pkill', 'encerra pelo nome'), v('sh', 'abre um terminal lá dentro')]
+    case 'dentro': return [...(e.conteineres.some((c) => c.tls) ? [v('nginx -t', 'o proxy confere a configuração'), v('nginx -s reload', 'o proxy relê certificado e configuração')] : []), v('ps', 'processos lá dentro'), v('ls', 'arquivos'), v('cat', 'mostra um arquivo'), v('df', 'disco'), v('pkill', 'encerra pelo nome'), v('sh', 'abre um terminal lá dentro')]
     case 'texto': return ['erro', 'ERROR', 'fail'].map((x) => v(x, 'texto a procurar'))
     case 'caminho': {
       const corte = atual.lastIndexOf('/') + 1
@@ -109,7 +109,7 @@ function valores(srv: Servidor, tipo: TipoArg, atual: string): Sugestao[] {
         ? Object.entries(no.filhos).filter(([k]) => !k.startsWith('.') || atual.slice(corte).startsWith('.')).map(([k, n]) => ({ t: n.tipo === 'dir' ? 0 : n.tamanho, s: { ...v(`${pasta}${k}${n.tipo === 'dir' ? '/' : ''}`, n.tipo === 'dir' ? 'pasta' : humano(n.tamanho)), aberto: n.tipo === 'dir' } })).map((x) => x.s)
         : []
       if (atual) return itens
-      const atalhos = ['/', '/etc/cron.d/', '/srv/', '/usr/local/bin/', '/var/log/', '/var/lib/docker/', '/var/backups/', '/tmp/'].filter((p) => srv.no(srv.resolver(srv.sessao, p), srv.sessao)).map((p) => ({ ...v(p, 'pasta'), aberto: true }))
+      const atalhos = ['/', '/etc/cron.d/', '/etc/letsencrypt/', '/srv/', '/usr/local/bin/', '/var/log/', '/var/lib/docker/', '/var/backups/', '/tmp/'].filter((p) => srv.no(srv.resolver(srv.sessao, p), srv.sessao)).map((p) => ({ ...v(p, 'pasta'), aberto: true }))
       return [...itens, ...atalhos]
     }
   }

@@ -6,7 +6,7 @@ import type {
   Arquivo, Condicao, Conteiner, DefConteiner, DefServidor, Estado, Evento, Imagem, No, Pasta, Processo, Servico, Sinal, TipoEvento,
 } from './tipos.ts'
 import { GB, MB } from './tipos.ts'
-import { duracao, humano } from './util.ts'
+import { duracao, humano, lerCertificado } from './util.ts'
 
 /** Quem está digitando, de onde e dentro de qual contêiner. */
 export interface Sessao {
@@ -73,16 +73,21 @@ export class Servidor {
   private usado = 0
   private mortos: string[] = []
   private cronVisto = -1
+  /** Arquivos de que algum contêiner depende: mexer neles entra na corrente de causa. */
+  private readonly observados: Set<string>
+  /** Só contam os avisos a partir daqui (o ensaio adianta este ponteiro). */
+  avisosDesde = 0
 
   constructor(def: DefServidor, inicio: number, semente = 7) {
     this.def = def
+    this.observados = new Set(def.conteineres.flatMap((c) => [c.tls?.arquivo, ...[...JSON.stringify([c.programa.precisa, c.programa.vazaEnquanto]).matchAll(/"arquivo":"([^"]+)"/g)].map((m) => m[1])]).filter((x): x is string => !!x))
     this.estado = {
       agora: inicio, inicio,
       maquina: { nome: def.nome, nucleos: def.nucleos, memMb: def.memMb, discoBytes: def.discoGb * GB, kernel: '6.8.0-45-generic', dominio: def.dominio },
       raiz: { tipo: 'dir', filhos: {}, dono: 'root', mtime: inicio, inode: 2 },
       orfaos: [], processos: [], conteineres: [], imagens: [], servicos: structuredClone(def.servicos),
       diario: [], kernel: [], eventos: [], fatos: {}, carga: [0.2, 0.2, 0.2],
-      site: { http: 200, latencia: LATENCIA_BASE_MS, desde: inicio, segundosFora: 0, rota: def.rota },
+      site: { http: 200, latencia: LATENCIA_BASE_MS, desde: inicio, segundosFora: 0, rota: def.rota }, avisos: [],
       medidas: [], sequencia: { pid: 812, inode: 1000, evento: 1, aleatorio: semente },
     }
     this.terminal = [this.novaSessao()]
@@ -301,6 +306,7 @@ export class Servidor {
       const n = this.no(c.arquivo)
       if ('existe' in c) return !!n === c.existe
       if (!n || n.tipo !== 'arq') return false
+      if ('json' in c) { try { JSON.parse(this.lerArquivo(n)); return true } catch { return false } }
       return 'contem' in c ? this.lerArquivo(n).includes(c.contem) : n.tamanho > c.maiorQueMb * MB
     }
     if ('arquivoChamado' in c) { for (const [k] of fs.percorrer(e.raiz, '/')) if (fs.nomeDe(k) === c.arquivoChamado) return c.existe; return !c.existe }
@@ -312,6 +318,7 @@ export class Servidor {
     }
     if ('cargaPorNucleoAbaixoDe' in c) return this.demandaCpu / e.maquina.nucleos < c.cargaPorNucleoAbaixoDe
     if ('memoriaLivreMb' in c) return e.maquina.memMb - this.memUsada >= c.memoriaLivreMb
+    if ('avisou' in c) return e.avisos.some((a) => a.t >= this.avisosDesde && a.texto.includes(c.avisou))
     if ('rodou' in c) return this.comandos.some((k) => new RegExp(c.rodou).test(k.linha))
     if ('todas' in c) return c.todas.every((x) => this.vale(x))
     if ('alguma' in c) return c.alguma.some((x) => this.vale(x))
@@ -346,8 +353,13 @@ export class Servidor {
       if (antes.registroDe && !opc.somar) { const c = this.estado.conteineres.find((x) => x.id === antes.registroDe); if (c) c.registros = [] }
     } else fs.por(this.estado, caminho, { conteudo: coube ? texto : '', tamanho: coube ? tamanho : 0 })
     this.medirDisco()
-    if (antes && this.fato(`arquivo:${caminho}`)) this.evento('neutro', `arquivo:${caminho}`, `${caminho} foi alterado`, [this.causa])
+    this.mexeram(caminho, 'foi alterado')
     return coube
+  }
+  /** Um arquivo mudou. Se alguém depende dele, isto é um elo; a origem do conteúdo vem na frente. */
+  mexeram(caminho: string, oque: string, fonte?: string): void {
+    const k = `arquivo:${caminho}`
+    if (this.estado.fatos[k] !== undefined || this.observados.has(caminho)) this.evento('neutro', k, fonte ? `${fs.nomeDe(caminho)} ${oque}` : `${caminho} ${oque}`, [fonte ? this.estado.fatos[`arquivo:${fonte}`] : undefined, this.causa])
   }
   /** Apaga. O que um contêiner vivo mantém aberto vira órfão e segue ocupando espaço. */
   apagar(caminho: string): void {
@@ -436,10 +448,23 @@ export class Servidor {
     const p = c.def.programa
     c.estado = 'running'; c.iniciado = e.agora; c.pronto = false; c.errando = undefined; c.saude = 'starting'; c.falhasSaude = 0
     c.oom = false; c.paradoNaMao = false; c.proximaTentativa = undefined; c.proximoPid = 6
+    const ini = p.inicia
+    if (ini && !this.no(ini.seFaltar)) { for (const [k, v] of Object.entries(ini.cria)) fs.semear(e, k, v); for (const l of ini.registro) this.registrar(c, l); this.medirDisco() }
+    if (c.def.tls) this.lerTls(c)
     const shim = this.nascer({ nome: 'containerd-shim', comando: `/usr/bin/containerd-shim-runc-v2 -namespace moby -id ${c.id.slice(0, 12)}`, memMb: 11, conteiner: c.id, evento: this.causa ?? undefined })
-    const pai = this.nascer({ nome: p.nome, comando: p.comando, usuario: p.usuario, cpuQuer: p.cpu, cpuKernel: p.cpuKernel ?? 0.15, memMb: p.memMb, ppid: shim.pid, conteiner: c.id, principal: true })
-    for (const f of p.filhos ?? []) this.nascer({ nome: f.nome, comando: f.comando, usuario: p.usuario, cpuQuer: f.cpu, memMb: f.memMb, ppid: pai.pid, conteiner: c.id })
+    const pai = this.nascer({ nome: p.nome, comando: p.comando, usuario: p.usuario, cpuQuer: p.cpu, cpuKernel: p.cpuKernel ?? 0.15, memMb: p.memMb, vaza: p.vazaMbPorMinuto, ppid: shim.pid, conteiner: c.id, principal: true })
+    for (const f of p.filhos ?? []) this.nascer({ nome: f.nome, comando: f.comando, usuario: p.usuario, cpuQuer: f.cpu, memMb: f.memMb, vaza: f.vazaMbPorMinuto, ppid: pai.pid, conteiner: c.id })
     if (e.agora > e.inicio) for (const l of p.aoSubir) this.registrar(c, l)
+  }
+
+  /** Lê o certificado do disco para a memória. `false`: não deu, e o antigo continua valendo. */
+  lerTls(c: Conteiner): boolean {
+    const a = c.def.tls!.arquivo
+    const n = this.no(a)
+    const x = n?.tipo === 'arq' ? lerCertificado(this.lerArquivo(n)) : null
+    if (!x) return false
+    c.tls = { dominio: x.dominio, de: x.de, ate: x.ate, evento: this.estado.fatos[`arquivo:${a}`] }
+    return true
   }
 
   /** Tira do ar os processos e o que rodava dentro, inclusive `docker exec` esquecido. */
@@ -684,6 +709,7 @@ export class Servidor {
     this.discoMudou()
     let errando: string | undefined
     for (const n of p.precisa) {
+      if (n.soNaPartida && c.pronto) continue
       if (this.vale(n.de)) continue
       if (n.senao === 'morre') {
         for (const l of n.registro) this.registrar(c, l, true)
@@ -779,9 +805,16 @@ export class Servidor {
     const e = this.estado
     for (const c of e.conteineres) {
       if (c.estado !== 'running') continue
-      const pr = e.processos.find((p) => p.conteiner === c.id && p.principal)
-      const vaza = c.def.programa.vazaMbPorMinuto
-      if (pr && vaza) pr.memMb += vaza / 60
+      const pg = c.def.programa
+      if (pg.vazaMbPorMinuto || pg.filhos?.some((f) => f.vazaMbPorMinuto)) {
+        const ativa = !pg.vazaEnquanto || this.vale(pg.vazaEnquanto)
+        const k = `memoria:${c.def.nome}`
+        const tinha = this.fato(k)?.tipo === 'ruim'
+        const de = pg.vazaEnquanto ? this.fatosDe(pg.vazaEnquanto) : []
+        if (ativa && !tinha) this.evento('ruim', k, pg.vazaPorque ?? `${c.def.nome} pede cada vez mais memória`, de)
+        if (!ativa && tinha) this.evento('bom', k, `${c.def.nome} parou de pedir memória`, de)
+        if (ativa) for (const x of e.processos) if (x.conteiner === c.id && x.vaza) x.memMb += x.vaza / 60
+      }
       const lim = c.def.limiteMemMb
       if (lim && this.processosDe(c.id).reduce((s, p) => s + p.memMb, 0) > lim) this.faltouMemoria(c, 'CONSTRAINT_MEMCG', `${c.def.nome} passou do limite de ${lim} MB`)
     }
@@ -789,9 +822,16 @@ export class Servidor {
     if (total <= e.maquina.memMb) return
     const maior = [...e.processos].sort((a, b) => b.memMb - a.memMb)[0]!
     const c = e.conteineres.find((x) => x.id === maior.conteiner)
-    const ev = this.evento('ruim', 'memoria', `a memória acabou e o kernel escolheu ${maior.nome} (${Math.round(maior.memMb)} MB) para matar`, [])
+    const ev = this.evento('ruim', 'memoria', `a memória acabou e o kernel escolheu ${maior.nome} (${Math.round(maior.memMb)} MB) para matar`, [this.quemVaza()])
     if (c) this.faltouMemoria(c, 'CONSTRAINT_NONE', `o kernel matou ${c.def.nome} por falta de memória`, ev)
     else this.sumir(maior.pid)
+  }
+  /** O contêiner que mais engordou: quase nunca é o que o kernel mata. */
+  private quemVaza(): number | undefined {
+    const e = this.estado
+    const l = e.conteineres.filter((c) => this.fato(`memoria:${c.def.nome}`)?.tipo === 'ruim')
+      .map((c) => ({ c, m: this.processosDe(c.id).reduce((s, p) => s + p.memMb, 0) })).sort((a, b) => b.m - a.m)
+    return l[0] && e.fatos[`memoria:${l[0].c.def.nome}`]
   }
   private faltouMemoria(c: Conteiner, tipo: string, porque: string, causa?: number): void {
     const p = this.estado.processos.find((x) => x.conteiner === c.id && x.principal)
@@ -807,7 +847,17 @@ export class Servidor {
     const [entrada, ...resto] = this.def.rota.map((n) => ({ n, c: this.conteiner(n) }))
     let http = 200
     let culpado = 'cpu'
+    let recusa: string | undefined
     if (!entrada?.c || entrada.c.estado !== 'running' || !entrada.c.pronto) { http = 0; culpado = `conteiner:${entrada?.n}` }
+    const tls = entrada?.c?.tls
+    if (http === 200 && tls) {
+      const venceu = e.agora >= tls.ate
+      const f = this.fato('cert')
+      if (venceu) { http = 0; culpado = 'cert'; recusa = 'certificado vencido' }
+      if (venceu && f?.tipo !== 'ruim') this.evento('ruim', 'cert', `venceu o certificado que o ${entrada!.n} está usando`, [tls.evento])
+      if (!venceu && f?.tipo === 'ruim') this.evento('bom', 'cert', `o ${entrada!.n} passou a usar um certificado válido`, [tls.evento, e.fatos[`conteiner:${entrada!.n}`]])
+    }
+    e.site.recusa = recusa
     for (const { n, c } of resto) {
       if (http !== 200) break
       if (!c || c.estado !== 'running' || !c.pronto) { http = 502; culpado = `conteiner:${n}` }
@@ -815,16 +865,22 @@ export class Servidor {
     }
     if (http === 200 && e.site.latencia > LIMITE_PROXY_MS) http = 504
     const era = e.site.http
-    if (http === era) return
+    if (http === era) {
+      // Parou de propósito e depois não conseguiu subir: a queda passa a ter outro motivo.
+      const f = this.fato(culpado)
+      const antes = this.eventoPorId(this.fato('site')?.causas[0] ?? 0)
+      if (http !== 200 && f?.tipo === 'ruim' && antes?.sobre === culpado && antes.tipo !== 'ruim') this.evento('ruim', 'site', http ? `o site segue fora, com ${http}` : 'o site segue fora', [f.id])
+      return
+    }
     e.site.http = http
     e.site.desde = e.agora
-    const texto = http === 0 ? 'o site nem aceita conexão' : `o site responde ${http}`
+    const texto = recusa ? 'o navegador recusa abrir o site' : http === 0 ? 'o site nem aceita conexão' : `o site responde ${http}`
     if (http !== 200) {
       if (era === 200) e.site.foraDesde = e.agora
       this.evento('ruim', 'site', texto, [e.fatos[culpado]])
     } else {
       // Quem destravou por último é quem explica a volta.
-      const boas = [...this.def.rota.map((n) => `conteiner:${n}`), 'cpu'].map((k) => this.fato(k)).filter((f) => f?.tipo === 'bom').sort((a, b) => b!.id - a!.id)
+      const boas = [...this.def.rota.map((n) => `conteiner:${n}`), 'cpu', 'cert'].map((k) => this.fato(k)).filter((f) => f?.tipo === 'bom').sort((a, b) => b!.id - a!.id)
       this.evento('bom', 'site', `o site voltou a responder, depois de ${duracao(e.agora - (e.site.foraDesde ?? e.agora))} fora`, [boas[0]?.id])
       e.site.foraDesde = undefined
     }

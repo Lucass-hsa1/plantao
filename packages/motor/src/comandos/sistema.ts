@@ -1,8 +1,7 @@
-import * as fs from '../arquivos.ts'
 import { LIMITE_PROXY_MS, type Passos } from '../servidor.ts'
-import { rodarLinha, type Contexto } from '../shell/interprete.ts'
+import { posicionais, rodarLinha, type Contexto } from '../shell/interprete.ts'
 import { MB } from '../tipos.ts'
-import { dataCompleta, dataIso, dataSyslog, hora, humano, lerTamanho, tabela } from '../util.ts'
+import { dataCompleta, dataIso, dataSyslog, dataTls, hora, humano, lerTamanho, tabela } from '../util.ts'
 import { type DefComando, type Grupo, juntarLinhas, ler } from './comum.ts'
 import { acharComando, TODOS } from './registro.ts'
 
@@ -10,6 +9,14 @@ function* curl(c: Contexto): Passos {
   const o = ler(c.args, ['-o', '-w', '-m', '--max-time', '-H', '-X', '-d', '-u', '--connect-timeout', '--resolve', '-A'])
   const url = o.resto[0]
   if (!url) { c.err("curl: try 'curl --help' or 'curl --manual' for more information\n"); return 2 }
+  // Serviço de avisos: o que se manda para lá chega no telefone de quem está de plantão.
+  if (/^https?:\/\/avisos\.example(\/|$)/.test(url)) {
+    const t = o.valor('-d')
+    yield 1
+    if (t) c.srv.estado.avisos.push({ t: c.srv.estado.agora, texto: t })
+    c.out(t ? 'ok\n' : 'mande o texto com -d\n')
+    return 0
+  }
   const m = /^(?:(https?):\/\/)?([^/:]+)(?::(\d+))?(\/.*)?$/.exec(url)
   const s = c.srv.estado.site
   const host = m?.[2] ?? ''
@@ -22,6 +29,14 @@ function* curl(c: Contexto): Passos {
   if (!alvo && !casa) { c.err(`curl: (6) Could not resolve host: ${host}\n`); return 6 }
   if (!alvo || alvo.estado !== 'running' || !alvo.pronto) { if (!o.tem('-s') || o.tem('-S')) c.err(`curl: (7) Failed to connect to ${host} port ${porta} after 0 ms: Couldn't connect to server\n`); fecha(0, 0); return 7 }
   const entrada = alvo.def.nome === c.srv.def.rota[0]
+  if (m?.[1] === 'https' && alvo.tls) {
+    if (o.tem('-v')) c.err(`* Server certificate:\n*  subject: CN=${alvo.tls.dominio}\n*  start date: ${dataTls(alvo.tls.de)}\n*  expire date: ${dataTls(alvo.tls.ate)}\n`)
+    if (c.srv.estado.agora >= alvo.tls.ate && !o.tem('-k', '--insecure')) {
+      if (!o.tem('-s') || o.tem('-S')) c.err('curl: (60) SSL certificate problem: certificate has expired\nMore details here: https://curl.se/docs/sslcerts.html\n')
+      fecha(0, 0)
+      return 60
+    }
+  }
   const http = entrada ? s.http || 200 : alvo.errando ? 500 : 200
   const seg = Math.min(entrada ? LIMITE_PROXY_MS : 30_000, s.latencia) / 1000
   const max = Number(o.valor('-m', '--max-time') ?? Infinity)
@@ -166,7 +181,7 @@ function* reboot(c: Contexto): Passos {
 }
 
 export const SISTEMA: DefComando[] = [
-  { nome: 'curl', grupo: 'maquina', resumo: 'pede uma página, como um navegador', args: ['endereco'], opcoes: [{ v: '-I', d: 'só o cabeçalho, com o código' }], faz: curl },
+  { nome: 'curl', grupo: 'maquina', resumo: 'pede uma página, como um navegador', args: ['endereco'], opcoes: [{ v: '-I', d: 'só o cabeçalho, com o código' }, { v: '-k', d: 'aceita certificado inválido' }], faz: curl },
   { nome: 'systemctl', grupo: 'agir', resumo: 'serviços do sistema', faz: systemctl, sub: { status: { resumo: 'como está', args: ['servico'] }, restart: { resumo: 'religa', args: ['servico'], mexe: true }, start: { resumo: 'liga', args: ['servico'], mexe: true }, stop: { resumo: 'desliga', args: ['servico'], mexe: true } } },
   { nome: 'journalctl', grupo: 'registros', resumo: 'o diário do sistema', opcoes: [{ v: '-u', d: 'só de um serviço', arg: 'servico' }, { v: '-n 20', d: 'as últimas 20 linhas' }, { v: '--disk-usage', d: 'quanto o diário ocupa' }, { v: '--vacuum-size=100M', d: 'encolhe o diário para 100 MB' }], faz: journalctl },
   { nome: 'dmesg', grupo: 'registros', resumo: 'mensagens do kernel', opcoes: [{ v: '-T', d: 'com data e hora' }], faz(c) { const e = c.srv.estado; c.out(juntarLinhas(e.kernel.map((k) => `[${c.args.some((a) => a.includes('T')) ? dataCompleta(k.t) : (k.t - e.inicio + 777600).toFixed(6)}] ${k.texto}`))); return 0 } },
@@ -186,20 +201,20 @@ export const SISTEMA: DefComando[] = [
   { nome: 'date', grupo: 'outros', resumo: 'que horas são', faz(c) { const f = c.args.find((a) => a.startsWith('+')); const t = c.srv.estado.agora; const iso = dataIso(t); c.out(`${f ? f.slice(1).replace('%F', iso.slice(0, 10)).replace('%T', hora(t)).replace('%Y', iso.slice(0, 4)).replace('%m', iso.slice(5, 7)).replace('%d', iso.slice(8, 10)).replace('%H', iso.slice(11, 13)).replace('%M', iso.slice(14, 16)).replace('%s', String(t)) : dataCompleta(t)}\n`); return 0 } },
   { nome: 'echo', grupo: 'outros', resumo: 'escreve um texto', faz(c) { const n = c.args[0] === '-n'; const e = c.args[0] === '-e'; const t = (n || e ? c.args.slice(1) : c.args).join(' '); c.out(`${e ? t.replace(/\\n/g, '\n') : t}${n ? '' : '\n'}`); return 0 } },
   { nome: 'sudo', grupo: 'outros', resumo: 'como administrador', args: ['comando'], *faz(c) { return c.args.length ? yield* c.rodar(c.args) : 1 } },
-  { nome: 'sh', grupo: 'outros', resumo: 'abre outro shell', *faz(c) {
+  { nome: 'sh', grupo: 'agir', resumo: 'roda um script', args: ['caminho'], mexe: true, *faz(c) {
     const o = ler(c.args, ['-c'])
     if (o.valor('-c') !== undefined) return yield* rodarLinha(c.srv, o.valor('-c')!, c.sessao, { texto: (s, e) => (e ? c.err : c.out)(s), quadro: c.quadro }, c.tty)
     if (!o.resto[0]) return 0
     const n = c.srv.no(c.srv.resolver(c.sessao, o.resto[0]), c.sessao)
     if (n?.tipo !== 'arq') { c.err(`sh: 0: cannot open ${o.resto[0]}: No such file\n`); return 2 }
-    return yield* rodarLinha(c.srv, c.srv.lerArquivo(n), { ...c.sessao, env: { ...c.sessao.env } }, { texto: (s, e) => (e ? c.err : c.out)(s), quadro: c.quadro }, c.tty)
+    return yield* rodarLinha(c.srv, c.srv.lerArquivo(n), { ...c.sessao, env: { ...c.sessao.env, ...posicionais(o.resto[0], c.args.slice(c.args.indexOf(o.resto[0]) + 1)) } }, { texto: (s, e) => (e ? c.err : c.out)(s), quadro: c.quadro }, c.tty)
   } },
   { nome: 'exit', grupo: 'outros', resumo: 'sai do contêiner', faz(c) { if (c.srv.terminal.length > 1 && c.srv.terminal.at(-1) === c.sessao) c.srv.terminal.pop(); else if (!c.sessao.conteiner) c.err('plantão: daqui não dá para sair antes de encerrar o chamado\n'); return 0 } },
   { nome: 'whoami', grupo: 'outros', resumo: 'quem sou eu', faz(c) { c.out(`${c.sessao.usuario}\n`); return 0 } },
   { nome: 'id', grupo: 'outros', resumo: 'quem sou eu', faz(c) { c.out('uid=0(root) gid=0(root) groups=0(root)\n'); return 0 } },
   { nome: 'hostname', grupo: 'outros', resumo: 'nome da máquina', faz(c) { c.out(`${c.sessao.conteiner?.slice(0, 12) ?? c.srv.estado.maquina.nome}\n`); return 0 } },
   { nome: 'uname', grupo: 'outros', resumo: 'versão do kernel', faz(c) { const k = c.srv.estado.maquina; c.out(c.args.length ? `Linux ${k.nome} ${k.kernel} #45-Ubuntu SMP x86_64 GNU/Linux\n` : 'Linux\n'); return 0 } },
-  { nome: 'env', grupo: 'outros', resumo: 'variáveis de ambiente', faz(c) { c.out(juntarLinhas(Object.entries(c.sessao.env).map(([k, v]) => `${k}=${v}`))); return 0 } },
+  { nome: 'env', grupo: 'outros', resumo: 'variáveis de ambiente', faz(c) { c.out(juntarLinhas(Object.entries(c.sessao.env).filter(([k]) => /^[A-Za-z_]/.test(k)).map(([k, v]) => `${k}=${v}`))); return 0 } },
   { nome: 'export', grupo: 'outros', resumo: 'define variável', faz(c) { for (const a of c.args) { const i = a.indexOf('='); if (i > 0) c.sessao.env[a.slice(0, i)] = a.slice(i + 1) } return 0 } },
   { nome: 'history', grupo: 'outros', resumo: 'o que já digitei', faz(c) { c.out(juntarLinhas(c.srv.historico.map((l, i) => `${String(i + 1).padStart(5)}  ${l}`))); return 0 } },
   { nome: 'clear', grupo: 'outros', resumo: 'limpa a tela', faz(c) { c.quadro('\f'); return 0 } },
@@ -223,15 +238,4 @@ export const SISTEMA: DefComando[] = [
     return 0
   } },
   { nome: 'help', grupo: 'outros', resumo: 'o que dá para fazer aqui', *faz(c) { return yield* c.rodar(['ajuda']) } },
-  // Só fazem sentido dentro do contêiner do banco.
-  { nome: 'pg_isready', grupo: 'outros', resumo: 'o banco aceita conexão?', faz(c) { const k = c.srv.estado.conteineres.find((x) => x.id === c.sessao.conteiner); if (k?.def.programa.nome !== 'postgres') { c.err('sh: pg_isready: not found\n'); return 127 } c.out(`/var/run/postgresql:5432 - ${k.pronto ? 'accepting connections' : 'rejecting connections'}\n`); return k.pronto ? 0 : 1 } },
-  { nome: 'pg_dump', grupo: 'outros', resumo: 'copia o banco', *faz(c) {
-    const k = c.srv.estado.conteineres.find((x) => x.id === c.sessao.conteiner)
-    if (k?.def.programa.nome !== 'postgres') { c.err('sh: pg_dump: not found\n'); return 127 }
-    const n = c.srv.no(k.def.montagens![0]!.origem)
-    c.ocupar(0.6, 0.2, 30)
-    yield 20
-    c.volume(Math.round((n ? fs.tamanhoDe(n) : 0) * 0.8))
-    return 0
-  } },
 ]

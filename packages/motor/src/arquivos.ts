@@ -1,5 +1,6 @@
 import type { Arquivo, Estado, No, Pasta, SementeArquivo } from './tipos.ts'
 import { MB } from './tipos.ts'
+import { escreverCertificado } from './util.ts'
 
 /** Resolve `.` e `..` e devolve sempre um caminho absoluto, sem barra no fim. */
 export function normalizar(caminho: string, base = '/'): string {
@@ -60,7 +61,8 @@ export function por(e: Estado, caminho: string, dados: Partial<Arquivo>): Arquiv
 export function semear(e: Estado, caminho: string, s: SementeArquivo): void {
   if (caminho.endsWith('/')) { garantirPasta(e, caminho); return }
   if (typeof s === 'string') por(e, caminho, { conteudo: s })
-  else if ('mb' in s) por(e, caminho, { tamanho: Math.round(s.mb * MB), dono: s.dono ?? 'root', mtime: e.agora - (s.diasAtras ?? 0) * 86400 })
+  else if ('certificado' in s) por(e, caminho, { conteudo: escreverCertificado(s.certificado.dominio, Date.parse(s.certificado.de) / 1000, Date.parse(s.certificado.ate) / 1000) })
+  else if ('mb' in s) por(e, caminho, { tamanho: Math.round(s.mb * MB), ...('texto' in s ? { conteudo: s.texto } : {}), dono: s.dono ?? 'root', mtime: s.em ? Date.parse(s.em) / 1000 : e.agora - (s.diasAtras ?? 0) * 86400 })
   else por(e, caminho, { conteudo: s.texto, executavel: s.executavel, dono: s.dono ?? 'root' })
 }
 

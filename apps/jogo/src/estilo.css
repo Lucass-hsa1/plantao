@@ -58,8 +58,10 @@ code { font-family: var(--mono); }
 .grande li:nth-child(-n+2), .grande li:nth-child(n+6) { grid-column: span 6; }
 .grande .placa { width: 100%; border: 0; min-height: 92px; font-size: 24px; }
 .grande button.placa { min-height: 210px; font-size: clamp(40px, 5.4vw, 68px); cursor: pointer; gap: 8px; }
+.grande li:nth-child(n+3) button.placa { min-height: 132px; font-size: 29px; gap: 5px; padding-top: 22px; }
+.grande li:nth-child(n+3) .placa small { font-size: 14.5px; }
+.grande li:nth-child(n+3) .placa em { top: 8px; font-size: 13px; }
 .grande .placa small { text-wrap: balance; font: 400 16px/1.35 B612, sans-serif; text-transform: none; letter-spacing: 0; text-shadow: none; }
-.grande .n0 small { font-size: 14px; }
 .grande .placa em { position: absolute; right: 12px; top: 12px; margin: 0; font-size: 14px; text-shadow: none; }
 .grande button.placa:hover { animation: none; filter: brightness(1.08); }
 .parede footer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 48px; font-size: 15px; color: var(--esmalte); }
@@ -133,6 +135,9 @@ code { font-family: var(--mono); }
 .chamado { display: grid; gap: 10px; }
 .chamado > div { background: var(--esmalte-luz); border-radius: 4px; padding: 12px 14px 14px; box-shadow: inset 0 1px 0 #ffffff80; }
 .chamado h2 { font-size: 15px; font-weight: 700; margin-bottom: 7px; }
+.chamado > .avisos { background: #F6D9D2; }
+.avisos ul { list-style: none; margin: 0; padding: 0; font-size: 15px; }
+.avisos time { font: 400 14px var(--mono); margin-right: 8px; }
 .objetivos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .objetivos li { display: flex; gap: 10px; align-items: center; font-size: 15px; }
 .objetivos i { width: 14px; height: 14px; border-radius: 50%; background: #6d8278; box-shadow: inset 0 1px 3px #0008; flex: none; }
@@ -203,7 +208,7 @@ code { font-family: var(--mono); }
 .livro-botoes .claro { background: #dfe8e0; }
 .livro-pd { margin-top: 14px; padding: 12px 16px; border-radius: 4px; }
 .livro-tempo { list-style: none; margin: 0; padding: 0; }
-.livro-tempo li { display: grid; grid-template-columns: 78px 1fr; gap: 10px; padding: 5px 0; border-top: 1px solid var(--esmalte-sombra); font-size: 15px; }
+.livro-tempo li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; padding: 5px 0; border-top: 1px solid var(--esmalte-sombra); font-size: 15px; }
 .livro-tempo time { font-family: var(--mono); color: var(--tinta-2); }
 .livro-tempo code { font-weight: 700; overflow-wrap: anywhere; }
 .roteiro { background: var(--papel); color: var(--tinta); border-radius: 3px; padding: clamp(18px, 4vw, 48px); }
@@ -228,8 +233,9 @@ code { font-family: var(--mono); }
   .parede header p { font-size: 17px; }
   .grande li:nth-child(n) { grid-column: span 6; }
   .grande li:nth-child(-n+2), .grande li:last-child { grid-column: span 12; }
-  .grande button.placa { min-height: 148px; font-size: 46px; padding-top: 26px; }
-  .grande .placa { min-height: 74px; font-size: 20px; }
+  .grande button.placa { min-height: 128px; font-size: 42px; padding-top: 26px; }
+  .grande li:nth-child(n+3) button.placa { min-height: 136px; font-size: 24px; padding: 26px 8px 8px; align-content: start; }
+  .grande li:nth-child(n+3) .placa small { font-size: 13.5px; }
   .anunciador.grande { padding: 8px; gap: 6px; }
 
   .mesa, .mesa.aberta { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; padding: 8px 8px 0; }

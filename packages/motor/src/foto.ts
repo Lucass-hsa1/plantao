@@ -25,6 +25,11 @@ export function fotoDisco(s: Servidor): Fatia[] {
   return r.filter((f) => f.bytes > 1024 * 1024).sort((a, b) => b.bytes - a.bytes)
 }
 
+/** A memória dividida por contêiner, do maior para o menor. */
+export function fotoMemoria(s: Servidor): { nome: string; mb: number; limite?: number; processos: number }[] {
+  return fotoProcessos(s).map((g) => ({ nome: g.nome, mb: g.lista.reduce((a, p) => a + p.memMb, 0), limite: s.conteiner(g.nome)?.def.limiteMemMb, processos: g.lista.length })).sort((a, b) => b.mb - a.mb)
+}
+
 /** Processos agrupados por contêiner; o primeiro grupo é o do próprio servidor. */
 export function fotoProcessos(s: Servidor): { nome: string; lista: Processo[] }[] {
   const e = s.estado

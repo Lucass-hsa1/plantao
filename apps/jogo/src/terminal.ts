@@ -2,7 +2,7 @@ import { COMANDOS, type Grupo, type Plantao, type Sugestao, type Tarefa } from '
 import { $, esc, pintar } from './dom.ts'
 
 const GRUPOS: [Grupo, string][] = [['maquina', 'A máquina'], ['conteineres', 'Contêineres'], ['registros', 'Registros'], ['arquivos', 'Arquivos'], ['agir', 'Agir']]
-const PASTAS = /(?<![\w"])(?:\/[\w.@+:-]+)+\/?/
+const PASTAS = /(?<![\w"])(?:\/[\w.@+:-]*[\w@+-])+\/?/
 
 /**
  * Terminal com duas mãos: teclado no computador; no celular, peças que montam o

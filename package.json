@@ -1,0 +1,22 @@
+{
+  "name": "plantao-repo",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w jogo",
+    "build": "npm run build -w jogo",
+    "tipos": "tsc --noEmit",
+    "teste": "vitest run",
+    "terminal": "node --experimental-strip-types --no-warnings packages/motor/exemplos/terminal.ts"
+  },
+  "devDependencies": {
+    "@fontsource/b612": "^5.0.0",
+    "@fontsource/barlow-condensed": "^5.0.0",
+    "@fontsource/iosevka": "^5.0.0",
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

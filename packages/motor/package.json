@@ -1,0 +1,1 @@
+{ "name": "plantao-motor", "version": "0.1.0", "type": "module", "license": "MIT", "description": "Servidor Linux simulado, com falhas descritas em arquivo", "exports": { ".": "./src/index.ts" } }

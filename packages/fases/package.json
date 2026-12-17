@@ -1,0 +1,1 @@
+{ "name": "plantao-fases", "version": "0.1.0", "type": "module", "license": "MIT", "exports": { ".": "./src/index.ts" }, "dependencies": { "plantao-motor": "*" } }

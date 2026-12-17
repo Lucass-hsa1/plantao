@@ -2,6 +2,8 @@
 
 São 3 da manhã e o servidor caiu. Você recebe um terminal, quatro gráficos e um relógio. Precisa achar a causa e resolver sem piorar.
 
+**[Jogar agora](https://lucasaraujo-dev.com/plantao/)**, sem cadastro, no computador ou no celular.
+
 É um jogo de navegador. O servidor é simulado: disco, processos, contêineres, cron e rede existem só na memória da página. Nenhum comando sai dali.
 
 ![Painel com os sete alarmes](capturas/inicio.png)

@@ -2,7 +2,10 @@
   "name": "plantao-repo",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w jogo",
     "build": "npm run build -w jogo",
@@ -13,7 +16,7 @@
   "devDependencies": {
     "@fontsource/b612": "^5.0.0",
     "@fontsource/barlow-condensed": "^5.0.0",
-    "@fontsource/iosevka": "^5.0.0",
+    "@fontsource/inconsolata": "^5.3.1",
     "@types/node": "^26.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",

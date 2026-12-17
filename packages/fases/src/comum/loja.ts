@@ -11,7 +11,7 @@ const COMPOSE = `name: loja
 services:
   proxy:
     image: nginx:1.27-alpine
-    ports: ["80:80", "443:443"]
+    ports: ["80:80"]
     restart: unless-stopped
   web:
     image: loja-web:3.8.2
@@ -68,7 +68,7 @@ export function web(): DefConteiner {
 
 export function proxy(): DefConteiner {
   return {
-    nome: 'proxy', imagem: 'nginx:1.27-alpine', politica: { nome: 'unless-stopped' }, portas: ['0.0.0.0:80->80/tcp', '0.0.0.0:443->443/tcp'],
+    nome: 'proxy', imagem: 'nginx:1.27-alpine', politica: { nome: 'unless-stopped' }, portas: ['0.0.0.0:80->80/tcp'],
     programa: {
       comando: 'nginx -g daemon off;', nome: 'nginx', usuario: 'root', cpu: 0.04, memMb: 9, partida: 1,
       filhos: [{ comando: 'nginx: worker process', nome: 'nginx', cpu: 0.03, memMb: 7 }],

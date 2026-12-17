@@ -83,7 +83,39 @@ export class Plantao {
     const d = this.dica()
     if (d && d.restam > 0) this.dicasVistas.set(d.indice, d.passos.length + 1)
   }
-  get totalDicas(): number { return [...this.dicasVistas.values()].reduce((a, b) => a + b, 0) }
+  get totalDicas(): number { return [...this.dicasVistas.values()].reduce((a, b) => a + b, 0) + this.elosAbertos.size }
+
+  // ── A corrente de causa, que se abre conforme a investigação ──────────────
+
+  /** Elos que a pessoa preferiu abrir em vez de investigar. */
+  readonly elosAbertos = new Set<number>()
+  abrirElo(id: number): void { if (!this.eloVisto(this.srv.eventoPorId(id)!)) this.elosAbertos.add(id) }
+
+  /** A queda mais recente do site, da origem até ela. */
+  correnteDaQueda(): { evento: Evento; visto: boolean }[] {
+    const queda = this.srv.estado.eventos.findLast((e) => e.sobre === 'site' && e.tipo === 'ruim')
+    return queda ? this.srv.corrente(queda.id).map((evento) => ({ evento, visto: this.eloVisto(evento) })) : []
+  }
+  private eloVisto(e: Evento): boolean {
+    if (this.resultado || e.sobre === 'site' || this.elosAbertos.has(e.id)) return true
+    const re = this.pistas(e.sobre)
+    return this.srv.comandos.some((c) => re.test(c.linha))
+  }
+  /** Que comandos mostram aquele fato a quem olha. */
+  private pistas(sobre: string): RegExp {
+    const [tipo, alvo = ''] = sobre.split(/:(.*)/s)
+    const nome = alvo.slice(alvo.lastIndexOf('/') + 1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    switch (tipo) {
+      case 'disco': return /\bdf\b|system df/
+      case 'conteiner': return /docker (ps|compose ps|inspect|logs)/
+      case 'escrita': return new RegExp(`logs.*\\b${nome}\\b|-json\\.log|find .*-size|du .*containers`)
+      case 'cpu': return /^(uptime|top|htop|ps)\b|docker stats/
+      case 'processo': return /^(top|htop|ps aux|ps -e|pgrep)|docker (top|exec \S+ ps)/
+      case 'cron': return /journalctl|systemctl status cron|cron\.d/
+      case 'arquivo': return new RegExp(nome)
+      default: return /.^/
+    }
+  }
 
   /** Encerra o chamado e deixa o servidor rodar sozinho. É o teste que vale. */
   encerrar(): Resultado {
